@@ -1,0 +1,27 @@
+{
+  "name": "verilens-engine",
+  "version": "0.9.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/core.test.js",
+    "test:graph": "node --test tests/graph.test.js",
+    "demo": "node --env-file=.env src/demo.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test:integration": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "@langchain/langgraph": "^0.2.74",
+    "@langchain/core": "^0.3.58",
+    "zod": "^3.25.0",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.0",
+    "jsonwebtoken": "^9.0.2",
+    "bcryptjs": "^3.0.2",
+    "helmet": "^8.0.0",
+    "express-rate-limit": "^7.5.0"
+  }
+}

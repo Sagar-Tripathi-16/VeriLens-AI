@@ -1,0 +1,10 @@
+import mongoose from 'mongoose';
+const { Schema } = mongoose;
+const user = new Schema({ email: { type: String, required: true, unique: true }, name: String, passwordHash: { type: String, required: true, select: false } }, { timestamps: true });
+const run = new Schema({ userId: { type: Schema.Types.ObjectId, required: true }, inputText: String, status: { type: String, required: true }, active: { type: Boolean, default: true }, events: { type: [Schema.Types.Mixed], default: [] }, report: Schema.Types.Mixed, error: String }, { timestamps: true });
+run.index({ userId: 1, createdAt: -1 });
+run.index({ userId: 1, active: 1 }, { unique: true, partialFilterExpression: { active: true } });
+run.index({ status: 1, updatedAt: 1 });
+const usage = new Schema({ scope: String, date: String, runs: { type: Number, default: 0 }, llmCalls: { type: Number, default: 0 }, searchCalls: { type: Number, default: 0 } });
+usage.index({ scope: 1, date: 1 }, { unique: true });
+export const User = mongoose.model('User', user), Investigation = mongoose.model('Investigation', run), UsageBudget = mongoose.model('UsageBudget', usage);

@@ -108,14 +108,14 @@ Research is constrained through configurable execution budgets to prevent uncont
 
 | Resource | Default Limit |
 |---|---:|
-| Input length | 5,000 characters |
-| Claims per investigation | 5 |
+| Input length | 1500 characters |
+| Claims per investigation | 3 |
 | Search requests | 15 |
 | LLM requests | 24 |
 | Evidence items per claim | 8 |
 | Additional research rounds | 2 |
 | Investigation timeout | 120 seconds |
-| Investigations per user per day | 3 |
+| Investigations per user per day | 2 |
 
 ### Provider Failure Handling
 

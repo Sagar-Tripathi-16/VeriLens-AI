@@ -1,5 +1,7 @@
 # VeriLens AI
 
+**Live Application:** [VeriLens AI](https://verilens-ai-seven.vercel.app/)
+
 ### Agentic Evidence Verification Platform
 
 **Don't just trust the answer. Verify the evidence.**
@@ -170,7 +172,6 @@ VeriLens-AI/
 ├── frontend/
 │   ├── src/
 │   └── package.json
-├── docs/
 └── README.md
 ```
 
@@ -357,7 +358,12 @@ This project was developed to explore practical engineering concepts in modern g
 
 **Version:** 0.9.1
 
-Core implementation and live acceptance testing completed. Production deployment in progress.
+Core implementation, live acceptance testing and
+production deployment completed.
+
+- Frontend hosted on Vercel
+- Backend hosted on Render
+- Database hosted on MongoDB Atlas
 
 ## Author
 

@@ -50,7 +50,7 @@ export function createApp(config, worker) {
         throw fail(401, 'UNAUTHORIZED', 'Sign in required'); ok(res, { id: u.id, name: u.name, email: u.email }); }));
     app.get('/api/health', (req, res) => res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({ status: mongoose.connection.readyState === 1 ? 'ok' : 'unavailable' }));
     app.use('/api/investigations', auth);
-    app.get('/api/usage', auth, wrap(async (req, res) => { const u = await UsageBudget.findOne({ scope: req.userId, date: utcDay() }); ok(res, { remainingRuns: Math.max(0, config.daily.runs - (u?.runs ?? 0)) }); }));
+    app.get('/api/usage', auth, wrap(async (req, res) => { const date = utcDay(); const u = await UsageBudget.findOne({ scope: req.userId, date }); ok(res, { remainingRuns: Math.max(0, config.daily.runs - (u?.runs ?? 0)), dailyRunLimit: config.daily.runs, maxClaims: config.limits.claims, maxInputLength: config.limits.inputLength, resetsAt: new Date(Date.parse(date + "T00:00:00Z") + 86400000).toISOString() }); }));
     app.post('/api/investigations', limiter, wrap(async (req, res) => { const { text } = z.object({ text: z.string().trim().min(1).max(config.limits.inputLength) }).parse(req.body); const run = await Investigation.create({ userId: req.userId, inputText: text, status: 'admitting', active: true }); try {
         await reserveDaily(req.userId, utcDay(), 'runs', config.daily.runs);
     }
@@ -68,7 +68,7 @@ export function createApp(config, worker) {
     app.delete('/api/investigations/:id', wrap(async (req, res) => { await owned(req); const result = await Investigation.deleteOne({ _id: req.params.id, userId: req.userId, active: false }); if (!result.deletedCount)
         throw fail(409, 'ACTIVE_RUN', 'Cancel the investigation first'); ok(res, null); }));
     app.get('/api/investigations/:id/export', wrap(async (req, res) => { const run = await owned(req); if (run.active)
-        throw fail(409, 'ACTIVE_RUN', 'Investigation is still running'); res.attachment(`verilens-${run.id}.json`).json({ inputText: run.inputText, status: run.status, report: run.report }); }));
+        throw fail(409, 'ACTIVE_RUN', 'Investigation is still running'); res.attachment(`verilens-${run.id}.json`).json({ inputText: run.inputText, status: run.status, report: run.report, error: run.error ?? null }); }));
     app.get('/api/investigations/:id/events', wrap(async (req, res) => { let run = await owned(req); let cursor = Number(req.get('Last-Event-ID') ?? req.query.after ?? 0); if (!Number.isSafeInteger(cursor) || cursor < 0)
         throw fail(400, 'INVALID_CURSOR', 'Invalid event cursor'); res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' }); res.flushHeaders(); let closed = false; const streamDeadline = Date.now() + 60000; res.on('close', () => { closed = true; }); while (!closed && Date.now() < streamDeadline) {
         for (const e of run.events) {

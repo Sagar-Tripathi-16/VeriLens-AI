@@ -1,9 +1,16 @@
 import { createHash } from 'node:crypto';
 const hash = s => createHash('sha256').update(s).digest('hex');
 export const normalize = s => String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+// Reject local/internal hostnames and literal IPs in user-facing source links.
+// This is a URL hygiene check, not a DNS or SSRF security boundary.
+function isPublicSourceHost(hostname) {
+    const host = hostname.toLowerCase().replace(/\.$/, '');
+    return host.includes('.') && !host.startsWith('[') && !/^\d+\.\d+\.\d+\.\d+$/.test(host)
+        && !/\.(local|localhost|internal|lan|home)$/.test(host);
+}
 export function canonicalUrl(raw) { try {
     const u = new URL(raw);
-    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.hostname === 'localhost' || u.hostname.endsWith('.local') || u.hostname.endsWith('.localhost'))
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || !isPublicSourceHost(u.hostname))
         return null;
     u.hash = '';
     for (const k of [...u.searchParams.keys()])

@@ -1,11 +1,13 @@
 
 import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
+import { session, setRun } from '../store';
 import { Search, ArrowRight } from 'lucide-react';
 import { api, post } from '../api';
 import { ErrorText } from './ErrorText.jsx';
 
-const MAX_INPUT_LENGTH = 1500;
+
 
 export function Workspace() {
     const [text, setText] = useState('');
@@ -14,21 +16,29 @@ export function Workspace() {
     const [busy, setBusy] = useState(false);
 
     const navigate = useNavigate();
+    const dispatch = useDispatch();
+    const MAX_INPUT_LENGTH = usage?.maxInputLength;
+    const [retry, setRetry] = useState(0);
 
     useEffect(() => {
-        api('/usage')
-            .then(setUsage)
-            .catch(e => setError(e.message));
-    }, []);
+        let alive = true;
+        setError('');
+        api('/usage').then(u => {
+            if (!Number.isInteger(u?.maxInputLength) || !Number.isInteger(u?.maxClaims) || !Number.isInteger(u?.dailyRunLimit)) throw new Error('Investigation limits are unavailable. Retry after the backend is updated.');
+            if (alive) setUsage(u);
+        })
+            .catch(e => { if (alive) { if (e.status === 401) { dispatch(setRun(null)); dispatch(session(null)); } else setError(e.message); } });
+        return () => { alive = false; };
+    }, [retry, dispatch]);
 
     async function submit(e) {
         e.preventDefault();
 
-        if (!text.trim() || busy || usage?.remainingRuns === 0)
+        if (!usage?.maxInputLength || !text.trim() || busy || usage?.remainingRuns === 0)
             return;
 
         if (text.length > MAX_INPUT_LENGTH) {
-            setError('Input must not exceed 1,500 characters.');
+            setError(`Input must not exceed ${MAX_INPUT_LENGTH} characters.`);
             return;
         }
 
@@ -39,7 +49,7 @@ export function Workspace() {
             const r = await post('/investigations', { text });
             navigate('/investigations/' + r.investigationId);
         } catch (e) {
-            setError(e.message);
+            if (e.status === 401) { dispatch(setRun(null)); dispatch(session(null)); } else setError(e.message);
         } finally {
             setBusy(false);
         }
@@ -54,8 +64,7 @@ export function Workspace() {
             <h2>What would you like to verify?</h2>
 
             <p>
-                Submit up to three factual claims or a short
-                passage of up to 1,500 characters.
+                {usage?.maxClaims ? `Submit up to ${usage.maxClaims} factual claims or a short passage of up to ${MAX_INPUT_LENGTH.toLocaleString()} characters.` : "Submit factual claims or a short passage."}{' '}
                 Avoid confidential or personal information.
             </p>
 
@@ -77,7 +86,7 @@ export function Workspace() {
 
                     <div className="between">
                         <span className="muted">
-                            {text.length}/{MAX_INPUT_LENGTH}
+                            {text.length}/{MAX_INPUT_LENGTH ?? "…"}
                             {' · '}
                             {usage
                                 ? `${usage.remainingRuns} runs remaining today`
@@ -87,7 +96,7 @@ export function Workspace() {
                         <button
                             className="primary"
                             disabled={
-                                busy ||
+                                !MAX_INPUT_LENGTH || busy ||
                                 !text.trim() ||
                                 text.length > MAX_INPUT_LENGTH ||
                                 usage?.remainingRuns === 0
@@ -99,18 +108,19 @@ export function Workspace() {
                     </div>
 
                     <ErrorText error={error} />
+                    {!usage && error && <button type="button" className="secondary" onClick={() => setRetry(x => x + 1)}>Retry loading limits</button>}
                 </form>
             </div>
 
             <div className="notice">
                 <strong>Investigation limits</strong>
+                {usage?.resetsAt && <p>Daily allowance resets at {new Date(usage.resetsAt).toLocaleString()} (local time).</p>}
                 <p>
-                    Up to 3 claims per investigation and 2 live
-                    investigations per account per day.
+                    {usage?.maxClaims ? `Up to ${usage.maxClaims} claims per investigation and ${usage.dailyRunLimit} live investigations per account per day.` : "Limits are loaded from the server."}{' '}
                     Shared daily API limits also apply.
                 </p>
                 <p>
-                    Passages containing more than three claims
+                    Passages exceeding the claim limit
                     may only be partially investigated.
                     Results are not a guarantee of truth.
                 </p>

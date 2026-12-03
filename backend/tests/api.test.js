@@ -17,6 +17,12 @@ test('HTTP integration with isolated MongoDB', { skip: !process.env.TEST_MONGODB
     let r = await call('/auth/register', 'POST', { name: 'Tester', email: 'test@example.com', password: 'password123' });
     assert.equal(r.status, 201);
     cookie = r.headers.get('set-cookie').split(';')[0];
+    const usage = (await (await call('/usage')).json()).data;
+    assert.equal(usage.remainingRuns, 1);
+    assert.equal(usage.dailyRunLimit, 1);
+    assert.equal(usage.maxClaims, defaults.claims);
+    assert.equal(usage.maxInputLength, defaults.inputLength);
+    assert.ok(Date.parse(usage.resetsAt) > Date.now());
     r = await call('/investigations', 'POST', { text: 'Python is dynamically typed.' });
     assert.equal(r.status, 202);
     const id = (await r.json()).data.investigationId;

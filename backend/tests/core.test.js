@@ -19,7 +19,7 @@ test('partitioned budgets reserve capacity for later claims', async () => { cons
 test('partial support and opposition alone are inconclusive', () => assert.equal(finalize({ assessments: [{ stance: 'partially_supports', evidenceId: 'a' }, { stance: 'contradicts', evidenceId: 'b' }] }, 'sufficient_evidence').verdict, 'insufficient_evidence'));
 test('reject local and credential-bearing source URLs', () => { for (const url of ['http://localhost/a', 'https://foo.local/a', 'https://user:pass@example.com'])
     assert.equal(canonicalUrl(url), null); });
-test('missing critic decision cannot finalize as sufficient', () => { const b = new Budget(defaults, new AbortController().signal); assert.equal(route({ verifiable: true, researchRound: 1, assessments: [{ stance: 'supports' }] }, b, defaults), 'refine'); });
+test('missing critic decision cannot finalize as sufficient', () => { const b = new Budget(defaults, new AbortController().signal); assert.equal(route({ verifiable: true, researchRound: 1, assessments: [{ stance: 'supports' }] }, b, defaults), 'assessment_validation_incomplete'); });
 test('interrupted is not insufficient evidence',()=>assert.equal(finalize({verifiable:true,assessments:[]},'gemini_http_429').verdict,'interrupted'));
 test('late primary candidate can replace lower-ranked evidence',()=>{const first=mergeEvidence([],[{url:'https://example.com/a',content:'first'}],'c','q',1);const next=mergeEvidence(first,[{url:'https://docs.example.com/a',content:'second'}],'c','q2',1);assert.equal(next[0].sourceType,'primary_candidate');assert.notEqual(first[0].evidenceId,next[0].evidenceId)});
 test('model ID validation',async()=>{const {modelId}=await import('../src/services/clients.js');assert.equal(modelId('models/gemini-2.5-flash'),'gemini-2.5-flash');assert.throws(()=>modelId('Gemini 3.5 Flash'))});
@@ -45,3 +45,72 @@ test('incomplete coverage requires decisive diverse evidence and critic approval
 });
 test('malformed row cannot erase valid evidence or bypass quote validation',async()=>{const {inspectAssessments}=await import('../src/services/evidence.js');const good={evidenceId:evidence[0].evidenceId,stance:'contradicts',relevantQuote:'dynamically typed'};assert.equal(inspectAssessments([null,good],evidence).valid.length,1);assert.equal(inspectAssessments([{...good,relevantQuote:123}],evidence).valid.length,0);assert.equal(inspectAssessments([good,{evidenceId:good.evidenceId}],evidence).valid.length,0)});
 test('known alternate document formats collapse',()=>{assert.equal(mergeEvidence([],[{url:'https://www.rfc-editor.org/rfc/rfc9110.pdf',content:'one'},{url:'https://rfc-editor.org/rfc/rfc9110',content:'two'}],'c','q',8).length,1);assert.equal(mergeEvidence([],[{url:'https://realpython.com/videos/dynamic-vs-static',content:'one'},{url:'https://realpython.com/lessons/dynamic-vs-static',content:'two'}],'c','q',8).length,1)});
+
+test('effective concurrency remains bounded at two even for legacy setting three', async () => {
+    const { limitsFromEnv } = await import('../src/config/limits.js');
+    assert.equal(limitsFromEnv({ MAX_CONCURRENT_CLAIMS: '3' }).concurrency, 2);
+    assert.equal(limitsFromEnv({ MAX_CONCURRENT_CLAIMS: '1' }).concurrency, 1);
+    assert.throws(() => limitsFromEnv({ MAX_CONCURRENT_CLAIMS: '4' }));
+});
+
+test('critic with no new queries terminates rather than refining an empty plan', () => {
+    const b = new Budget(defaults, new AbortController().signal);
+    assert.equal(route({ verifiable: true, researchRound: 1, assessments: [], criticReview: { needsMoreResearch: true, suggestedQueries: [] } }, b, defaults), 'insufficient_evidence');
+});
+
+test('contradiction plus partial support cannot be marked sufficient', () => {
+    const b = new Budget(defaults, new AbortController().signal);
+    assert.equal(route({ verifiable: true, researchRound: 1, assessments: [{ stance: 'contradicts' }, { stance: 'partially_supports' }], criticReview: { needsMoreResearch: false, suggestedQueries: [] } }, b, defaults), 'insufficient_evidence');
+});
+
+test('source URLs reject local hostnames and literal addresses', () => {
+    for (const url of ['http://127.0.0.1/', 'http://10.0.0.1/', 'http://[::1]/', 'http://localhost./', 'http://router/', 'https://test.internal/']) assert.equal(canonicalUrl(url), null);
+    assert.equal(canonicalUrl('https://example.org/a'), 'https://example.org/a');
+});
+
+test('queued Gemini request cancellation does not consume budget or break serialization', async () => {
+    const { createClients } = await import('../src/services/clients.js');
+    let release, startedResolve;
+    const gate = new Promise(r => { release = r; });
+    const started = new Promise(r => { startedResolve = r; });
+    let calls = 0;
+    const clients = createClients({ geminiKey: 'mock', tavilyKey: 'mock', model: 'gemini-test', fetchImpl: async () => {
+        calls++;
+        if (calls === 1) { startedResolve(); await gate; }
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{}' }] } }] }), { status: 200 });
+    } });
+    const a = new Budget(defaults, new AbortController().signal);
+    const controller = new AbortController();
+    const b = new Budget(defaults, controller.signal);
+    const c = new Budget(defaults, new AbortController().signal);
+    const request = budget => clients.llm({ instruction: 'test', data: {}, schema: { parse: x => x }, budget });
+    const first = request(a);
+    await started;
+    const second = request(b);
+    const third = request(c);
+    controller.abort();
+    try {
+        await assert.rejects(second, /cancelled_or_timeout/);
+        assert.equal(b.counts.llmCalls, 0);
+        assert.equal(calls, 1);
+    } finally { release(); }
+    await Promise.all([first, third]);
+    assert.equal(calls, 2);
+});
+
+test('retryable 503 is retried once with telemetry and budget accounting', async () => {
+    const { createClients } = await import('../src/services/clients.js');
+    let calls = 0;
+    const events = [];
+    const clients = createClients({ geminiKey: 'mock', tavilyKey: 'mock', model: 'gemini-test', onRetry: e => events.push(e), fetchImpl: async () => {
+        calls++;
+        if (calls === 1) return new Response('', { status: 503 });
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{}' }] } }] }), { status: 200 });
+    } });
+    const budget = new Budget(defaults, new AbortController().signal);
+    await clients.llm({ instruction: 'test', data: {}, schema: { parse: x => x }, budget });
+    assert.equal(calls, 2);
+    assert.equal(budget.counts.llmCalls, 2);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].code, 'gemini_http_503');
+});

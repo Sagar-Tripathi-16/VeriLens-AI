@@ -29,7 +29,7 @@ The system combines agentic workflows, deterministic validation, concurrent exec
 - **Fault-Tolerant Execution** — Preserves successfully validated assessments during partial failures.
 - **Real-Time Investigation Tracking** — Streams investigation progress using Server-Sent Events (SSE).
 - **Persistent Investigation History** — Stores and retrieves previous investigations.
-- **Report Export** — Generates human-readable PDF reports and structured JSON exports.
+- **Report Export** — Provides a persistent, responsive report view with browser Print / Save PDF and structured JSON exports.
 - **Interactive Demo** — Explore a prerecorded investigation without consuming live API resources.
 
 ---
@@ -220,7 +220,11 @@ TAVILY_API_KEY=your_tavily_api_key
 
 Use a valid Gemini API model identifier rather than its display name.
 
-Additional investigation limits and usage budgets can be configured through the environment template.
+Additional investigation limits and usage budgets can be configured through the environment template. The workspace reads effective claim, input and daily-run limits from the authenticated `/api/usage` endpoint. Daily allowances reset at midnight UTC.
+
+Recommended public defaults are 3 claims, 8 evidence items per claim and 2 concurrent claim workflows. A legacy `MAX_CONCURRENT_CLAIMS=3` setting remains accepted but is capped at 2. Gemini requests remain serialized within a backend process. Deploy one backend worker instance; distributed recovery and cancellation are not implemented.
+
+The investigation report route is `/investigations/:id/report`. It retrieves the saved investigation after reload and provides a print-ready layout with selected evidence (up to three sources per claim). Full retrieved evidence remains available in the workspace and JSON export. PDF saving depends on the browser's print dialog.
 
 Start the backend:
 
